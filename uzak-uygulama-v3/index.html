@@ -1,0 +1,91 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Uzak Masaüstü</title>
+<style>
+:root{color-scheme:light dark;--z:#e8edf2;--y:#14222e;--v:#0b6e8a}
+@media(prefers-color-scheme:dark){:root{--z:#14222e;--y:#e8edf2;--v:#5cc4dd}}
+html,body{margin:0;height:100%;background:var(--z);color:var(--y);font:16px system-ui,sans-serif}
+body{display:flex;flex-direction:column;height:100dvh}
+#giris{margin:auto;display:grid;gap:12px;width:min(300px,90vw)}
+input,button{font:inherit;padding:10px;border:1px solid var(--v);border-radius:6px;background:var(--z);color:var(--y)}
+#ekran{display:none;flex:1;min-height:0;flex-direction:column}
+#alan{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000}
+img{max-width:100%;max-height:100%;touch-action:none;user-select:none;-webkit-user-drag:none;-webkit-touch-callout:none}
+nav{display:flex;gap:6px;padding:6px;overflow-x:auto}
+nav button{white-space:nowrap}
+.acik{background:var(--v);color:var(--z)}
+#yaz{position:fixed;left:-999px;top:0}
+</style></head><body>
+<form id="giris"><h1>Uzak Masaüstü</h1>
+<input id="sifre" type="password" placeholder="Şifre" required><button>Bağlan</button><p id="durum"></p></form>
+<div id="ekran"><div id="alan"><img id="img" alt="Uzak ekran" draggable="false"></div>
+<nav><button id="klv">Klavye</button>
+<button data-m="ctrl">Ctrl</button><button data-m="alt">Alt</button><button data-m="shift">Shift</button>
+<button data-k="Win">Win</button><button data-k="Escape">Esc</button><button data-k="Tab">Tab</button>
+<button data-k="Delete">Del</button><button data-k="ArrowLeft">←</button><button data-k="ArrowUp">↑</button>
+<button data-k="ArrowDown">↓</button><button data-k="ArrowRight">→</button></nav></div>
+<textarea id="yaz" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+<script>
+const $=id=>document.getElementById(id),img=$("img"),yaz=$("yaz"),mods=new Set();
+let ws,url;
+const gonder=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+$("giris").onsubmit=e=>{
+  e.preventDefault();$("durum").textContent="Bağlanıyor…";
+  ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws");
+  ws.onopen=()=>ws.send($("sifre").value);
+  ws.onmessage=m=>{
+    if(m.data==="ok"){$("giris").style.display="none";$("ekran").style.display="flex";return}
+    URL.revokeObjectURL(url);url=URL.createObjectURL(m.data);
+    img.onload=()=>gonder({t:"next"});img.src=url;
+  };
+  ws.onclose=()=>{$("giris").style.display="grid";$("ekran").style.display="none";
+    $("durum").textContent="Bağlantı kapandı. Şifreyi kontrol edin; 5 hatalı denemede 5 dakika bekleyin."};
+};
+const nokta=e=>{const r=img.getBoundingClientRect(),k=v=>Math.min(1,Math.max(0,v));
+  return{x:k((e.clientX-r.left)/r.width),y:k((e.clientY-r.top)/r.height)}};
+const tikla=(p,b)=>{gonder({t:"down",b,...p});gonder({t:"up",b,...p})};
+// Fare (PC, Mac)
+let son=0;
+img.onpointerdown=e=>{if(e.pointerType==="touch")return;img.setPointerCapture(e.pointerId);gonder({t:"down",b:e.button,...nokta(e)})};
+img.onpointerup=e=>{if(e.pointerType!=="touch")gonder({t:"up",b:e.button,...nokta(e)})};
+img.onpointermove=e=>{if(e.pointerType!=="touch"&&Date.now()-son>30){son=Date.now();gonder({t:"move",...nokta(e)})}};
+img.onwheel=e=>{e.preventDefault();gonder({t:"wheel",d:-Math.sign(e.deltaY),...nokta(e)})};
+img.oncontextmenu=e=>e.preventDefault();
+// Dokunmatik: dokun=sol tık, basılı tut=sağ tık, sürükle=sürükle, iki parmak=kaydır
+let bas,zaman,surukle,iki,sonY;
+img.addEventListener("touchstart",e=>{e.preventDefault();clearTimeout(zaman);
+  if(e.touches.length>1){iki=true;sonY=e.touches[0].clientY;return}
+  iki=surukle=false;const t=e.touches[0];bas={x:t.clientX,y:t.clientY,p:nokta(t)};
+  zaman=setTimeout(()=>{tikla(bas.p,2);bas=null},600)},{passive:false});
+img.addEventListener("touchmove",e=>{e.preventDefault();const t=e.touches[0];
+  if(iki){const f=t.clientY-sonY;if(Math.abs(f)>25){gonder({t:"wheel",d:Math.sign(f)});sonY=t.clientY}return}
+  if(!bas)return;
+  if(!surukle&&Math.hypot(t.clientX-bas.x,t.clientY-bas.y)>10){clearTimeout(zaman);surukle=true;gonder({t:"down",b:0,...bas.p})}
+  if(surukle)gonder({t:"move",...nokta(t)})},{passive:false});
+img.addEventListener("touchend",e=>{e.preventDefault();clearTimeout(zaman);
+  if(!bas||iki)return;
+  if(surukle)gonder({t:"up",b:0,...nokta(e.changedTouches[0])});else tikla(bas.p,0);
+  bas=null},{passive:false});
+// Klavye
+const tus=(k,m=[])=>{gonder({t:"key",k,mods:[...new Set([...mods,...m])]});mods.clear();
+  document.querySelectorAll("[data-m]").forEach(b=>b.classList.remove("acik"))};
+document.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>tus(b.dataset.k));
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{
+  const m=b.dataset.m;mods.has(m)?mods.delete(m):mods.add(m);b.classList.toggle("acik")});
+$("klv").onclick=()=>{yaz.value=" ";yaz.focus()};
+document.addEventListener("keydown",e=>{
+  if($("ekran").style.display!=="flex")return;
+  const m=[];if(e.ctrlKey||e.metaKey)m.push("ctrl");if(e.altKey)m.push("alt");if(e.shiftKey)m.push("shift");
+  const kisayol=(e.ctrlKey||e.metaKey||e.altKey)&&!e.getModifierState("AltGraph")&&e.key.length===1;
+  if(kisayol){e.preventDefault();tus(e.key.toLowerCase(),m)}
+  else if(e.key.length>1&&!["Control","Alt","Shift","Meta","Unidentified","Process","Dead","AltGraph","CapsLock"].includes(e.key)){e.preventDefault();tus(e.key,m)}
+  else if(e.target!==yaz&&e.key.length===1){e.preventDefault();mods.size?tus(e.key):gonder({t:"text",s:e.key})}
+});
+yaz.addEventListener("input",e=>{
+  if(e.isComposing&&!e.data)return;
+  if(e.inputType==="deleteContentBackward")tus("Backspace");
+  else if(e.inputType==="insertLineBreak")tus("Enter");
+  else{const s=yaz.value.slice(1);if(s)mods.size?tus(s.slice(-1)):gonder({t:"text",s})}
+  yaz.value=" ";
+});
+</script></body></html>
