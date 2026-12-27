@@ -3,12 +3,23 @@ on: [push, workflow_dispatch]
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      PFX: ${{ secrets.PFX_BASE64 }}
+      PFX_SIFRE: ${{ secrets.PFX_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install aiohttp mss pillow pynput pyinstaller
       - run: pyinstaller --onefile --windowed --name UzakMasaustu --add-data "index.html;." app.py
+      - name: İmzala (sertifika eklendiyse)
+        if: env.PFX != ''
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllBytes("imza.pfx", [Convert]::FromBase64String($env:PFX))
+          $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          & $st.FullName sign /f imza.pfx /p $env:PFX_SIFRE /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\UzakMasaustu.exe
+          Remove-Item imza.pfx
       - uses: actions/upload-artifact@v4
         with: {name: windows-exe, path: dist/UzakMasaustu.exe}
   android:
