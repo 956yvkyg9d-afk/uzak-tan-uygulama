@@ -8,24 +8,41 @@ jobs:
       PFX_SIFRE: ${{ secrets.PFX_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - run: unzip -o paket.zip
+        shell: bash
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install aiohttp mss pillow pynput pyinstaller
-      - run: pyinstaller --onefile --windowed --name UzakMasaustu --add-data "index.html;." app.py
+      - run: pyinstaller --windowed --noupx --name UzakMasaustu --icon icon.ico --add-data "index.html;." --add-data "icon.png;." app.py
       - name: İmzala (sertifika eklendiyse)
         if: env.PFX != ''
         shell: pwsh
         run: |
           [IO.File]::WriteAllBytes("imza.pfx", [Convert]::FromBase64String($env:PFX))
           $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
-          & $st.FullName sign /f imza.pfx /p $env:PFX_SIFRE /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\UzakMasaustu.exe
+          & $st.FullName sign /f imza.pfx /p $env:PFX_SIFRE /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\UzakMasaustu\UzakMasaustu.exe
+          Remove-Item imza.pfx
+      - name: Kurulum dosyasını oluştur
+        shell: pwsh
+        run: |
+          choco install innosetup --version=6.3.3 -y --allow-downgrade
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" kurulum.iss
+      - name: Kurulumu imzala (sertifika eklendiyse)
+        if: env.PFX != ''
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllBytes("imza.pfx", [Convert]::FromBase64String($env:PFX))
+          $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          & $st.FullName sign /f imza.pfx /p $env:PFX_SIFRE /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\UzakMasaustu-Kurulum.exe
           Remove-Item imza.pfx
       - uses: actions/upload-artifact@v4
-        with: {name: windows-exe, path: dist/UzakMasaustu.exe}
+        with: {name: windows-kurulum, path: dist/UzakMasaustu-Kurulum.exe}
   android:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - run: unzip -o paket.zip
+        shell: bash
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: gradle/actions/setup-gradle@v4
@@ -33,13 +50,18 @@ jobs:
       - run: |
           mkdir -p android/app/src/main/assets
           cp index.html android/app/src/main/assets/
+          mkdir -p android/app/src/main/res/drawable-nodpi
+          cp icon.png android/app/src/main/res/drawable-nodpi/simge.png
+          sed -i 's|<application |<application android:icon="@drawable/simge" |' android/app/src/main/AndroidManifest.xml
           gradle -p android assembleDebug
       - uses: actions/upload-artifact@v4
         with: {name: android-apk, path: android/app/build/outputs/apk/debug/app-debug.apk}
   apple:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - run: unzip -o paket.zip
+        shell: bash
       - uses: subosito/flutter-action@v2
         with: {channel: stable}
       - run: |
@@ -51,6 +73,10 @@ jobs:
           for f in ios/Runner/Info.plist; do
             /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" -c "Add :NSLocalNetworkUsageDescription string Bilgisayarınıza bağlanmak için" $f
           done
+          for i in ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png; do
+            w=$(sips -g pixelWidth "$i" | awk '/pixelWidth/{print $2}')
+            sips -z $w $w ../icon-kare.png --out "$i"
+          done
           flutter build ios --release --no-codesign
           mkdir Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
@@ -59,7 +85,7 @@ jobs:
         with: {python-version: '3.12'}
       - run: |
           pip install aiohttp mss pillow pynput pyinstaller
-          pyinstaller --windowed --name UzakMasaustu --add-data "index.html:." app.py
+          pyinstaller --windowed --name UzakMasaustu --icon icon.png --add-data "index.html:." --add-data "icon.png:." app.py
           hdiutil create -volname UzakMasaustu -srcfolder dist/UzakMasaustu.app -ov -format UDZO UzakMasaustu.dmg
       - uses: actions/upload-artifact@v4
         with: {name: mac-dmg, path: UzakMasaustu.dmg}
